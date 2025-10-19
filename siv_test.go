@@ -30,6 +30,15 @@ func randbuf(n int) []byte {
 	return buf
 }
 
+func dup(x []byte) []byte {
+	if x == nil {
+		return nil
+	}
+	y := make([]byte, len(x))
+	copy(y, x)
+	return y
+}
+
 func hex16(src []byte) string {
 	const hextable = "0123456789abcdef"
 
