@@ -48,20 +48,19 @@ const (
 func NewGCM(key []byte) (cipher.AEAD, error) {
 	switch len(key) {
 	case 16, 32:
-		return &aead{key: dup(key)}, nil
+		keyCipher, err := aes.NewCipher(key)
+		if err != nil {
+			return nil, err
+		}
+		return &aead{key: key, keyCipher: keyCipher}, nil
 	default:
 		return nil, aes.KeySizeError(len(key))
 	}
 }
 
-func dup(x []byte) []byte {
-	r := make([]byte, len(x))
-	copy(r, x)
-	return r
-}
-
 type aead struct {
-	key []byte
+	key       []byte
+	keyCipher cipher.Block
 }
 
 var _ cipher.AEAD = (*aead)(nil)
@@ -121,7 +120,7 @@ func (a *aead) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, erro
 func (a *aead) sealGeneric(out, nonce, plaintext, additionalData []byte) {
 	var authKey [24]byte
 	var encKey [40]byte
-	deriveKeysGeneric(&authKey, &encKey, a.key, nonce)
+	a.deriveKeysGeneric(&authKey, &encKey, nonce)
 
 	b, _ := aes.NewCipher(encKey[:len(a.key)])
 	tag := out[len(out)-TagSize:]
@@ -132,7 +131,7 @@ func (a *aead) sealGeneric(out, nonce, plaintext, additionalData []byte) {
 func (a *aead) openGeneric(out, nonce, ciphertext, tag, additionalData []byte) bool {
 	var authKey [24]byte
 	var encKey [40]byte
-	deriveKeysGeneric(&authKey, &encKey, a.key, nonce)
+	a.deriveKeysGeneric(&authKey, &encKey, nonce)
 
 	b, _ := aes.NewCipher(encKey[:len(a.key)])
 	aesctrGeneric(b, tag, out, ciphertext)
@@ -180,11 +179,21 @@ func padS(p *polyval.Polyval, src []byte) {
 // deriveKeysGeneric derives the authentication and encryption
 // keys from keyGenKey and nonce and writes them to authKey and
 // encKey.
+func (a *aead) deriveKeysGeneric(authKey *[24]byte, encKey *[40]byte, nonce []byte) {
+	deriveKeysGenericFromBlock(authKey, encKey, a.keyCipher, len(a.key), nonce)
+}
+
 func deriveKeysGeneric(authKey *[24]byte, encKey *[40]byte, keyGenKey, nonce []byte) {
+	b, _ := aes.NewCipher(keyGenKey)
+	deriveKeysGenericFromBlock(authKey, encKey, b, len(keyGenKey), nonce)
+}
+
+func deriveKeysGenericFromBlock(authKey *[24]byte, encKey *[40]byte, b cipher.Block, keyLen int, nonce []byte) {
+	if b == nil {
+		panic("siv: nil key cipher")
+	}
 	src := make([]byte, 16)
 	copy(src[4:], nonce)
-
-	b, _ := aes.NewCipher(keyGenKey)
 
 	// message_authentication_key =
 	//     AES(key = key_generating_key,
@@ -221,7 +230,7 @@ func deriveKeysGeneric(authKey *[24]byte, encKey *[40]byte, keyGenKey, nonce []b
 	//             block = little_endian_uint32(5) ++ nonce
 	//         )[:8]
 	// }
-	if len(keyGenKey) == 32 {
+	if keyLen == 32 {
 		binary.LittleEndian.PutUint32(src, 4)
 		b.Encrypt(encKey[16:32], src)
 
