@@ -10,16 +10,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/build"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/quick"
 
 	rand "github.com/ericlagergren/saferand"
-	tink "github.com/google/tink/go/aead/subtle"
-
 	"github.com/ericlagergren/subtle"
+	"github.com/ericlagergren/testutil"
+	tink "github.com/google/tink/go/aead/subtle"
 )
 
 func randbuf(n int) []byte {
@@ -588,6 +590,28 @@ func testInvalidNonceSize(t *testing.T, keySize int) {
 			aead.Open(nil, nonce, nil, nil)
 		})
 	})
+}
+
+func TestInlining(t *testing.T) {
+	want := []string{
+		"dup",
+		"NewGCM",
+		"aead.NonceSize",
+		"aead.Overhead",
+	}
+	// The cost of the little-endian loads and stores depends on the
+	// target. On 32-bit ARM, for example, xorBlock exceeds the budget.
+	switch runtime.GOARCH {
+	case "386", "amd64", "arm64":
+		// Release tags also work for prerelease and development toolchains.
+		for _, tag := range build.Default.ReleaseTags {
+			if tag == "go1.18" {
+				want = append(want, "xorBlock")
+				break
+			}
+		}
+	}
+	testutil.TestInlining(t, "github.com/ericlagergren/siv", want...)
 }
 
 // AES-GCM-SIV
