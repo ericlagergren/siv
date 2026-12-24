@@ -10,10 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/build"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 	"testing/quick"
@@ -599,23 +599,19 @@ func TestInlining(t *testing.T) {
 		"aead.NonceSize",
 		"aead.Overhead",
 	}
-	if version() >= 18 {
-		want = append(want, "xorBlock")
+	// The cost of the little-endian loads and stores depends on the
+	// target. On 32-bit ARM, for example, xorBlock exceeds the budget.
+	switch runtime.GOARCH {
+	case "386", "amd64", "arm64":
+		// Release tags also work for prerelease and development toolchains.
+		for _, tag := range build.Default.ReleaseTags {
+			if tag == "go1.18" {
+				want = append(want, "xorBlock")
+				break
+			}
+		}
 	}
 	testutil.TestInlining(t, "github.com/ericlagergren/siv", want...)
-}
-
-func version() int {
-	s := runtime.Version()
-	s = strings.TrimPrefix(s, "go1.")
-	if i := strings.IndexByte(s, '.'); i > 0 {
-		s = s[:i]
-	}
-	x, err := strconv.Atoi(s)
-	if err != nil {
-		panic(err)
-	}
-	return x
 }
 
 // AES-GCM-SIV

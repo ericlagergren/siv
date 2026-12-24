@@ -157,7 +157,7 @@ func authGeneric(tag []byte, b cipher.Block, authKey, nonce, plaintext, addition
 	padS(p, plaintext)
 	p.Update(length)
 	p.Sum(tag[:0])
-	subtle.XORBytes(tag, tag, nonce)
+	xorBytes(tag, tag, nonce)
 	tag[15] &= 0x7f
 	b.Encrypt(tag, tag)
 }
@@ -246,7 +246,7 @@ func aesctrGeneric(b cipher.Block, tag, dst, src []byte) {
 
 	if len(src) > 0 {
 		b.Encrypt(ks[:], block[:])
-		subtle.XORBytes(dst, src, ks[:])
+		xorBytes(dst, src, ks[:])
 	}
 }
 
